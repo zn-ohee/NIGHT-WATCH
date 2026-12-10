@@ -504,12 +504,13 @@ function parseValueList(rawList, factKeyword, strings, requireStringsOnly = fals
  */
 function resolveSubjectKeyword(rawSubject) {
   const unprot = unprotectInternalPhrases(rawSubject).toLowerCase();
-  const mentionsInclCurrent =
-    /\b(?:current\s+(?:event|transfer|payment|transaction|cash-?out|one)\s+(?:also\s+)?counts|(?:including|counting)\s+(?:this|the\s+current)(?:\s+(?:event|transfer|payment|transaction|cash-?out|one))?)\b/.test(
+  const mentionsExclCurrent =
+    /\b(?:current\s+(?:event|transfer|payment|transaction|cash-?out|one)\s+does\s+not\s+count|(?:not\s+counting|without\s+counting|excluding)\s+(?:this|the\s+current)(?:\s+(?:event|transfer|payment|transaction|cash-?out|one))?)\b/.test(
       unprot
     );
-  const mentionsExclCurrent =
-    /\bcurrent\s+(?:event|transfer|payment|transaction|cash-?out|one)\s+does\s+not\s+count\b/.test(
+  const mentionsInclCurrent =
+    !mentionsExclCurrent &&
+    /\b(?:current\s+(?:event|transfer|payment|transaction|cash-?out|one)\s+(?:also\s+)?counts|(?:including|counting)\s+(?:this|the\s+current)(?:\s+(?:event|transfer|payment|transaction|cash-?out|one))?)\b/.test(
       unprot
     );
 
@@ -748,7 +749,7 @@ function resolveSubjectKeyword(rawSubject) {
     return 'txn.amount_pct_of_monthly_avg';
   }
   if (
-    /\bdays?\s+ago\b[\s\S]*\bfirst\s+paid\b|\bhow\s+many\s+days\b[\s\S]*\bfirst\s+paid\b|\bdays\s+since\b[\s\S]*\bfirst\s+paid\b/.test(
+    /\bdays?\s+ago\b[\s\S]*\bfirst\s+paid\b|\bhow\s+many\s+days\b[\s\S]*\bfirst\s+paid\b|\bdays?\b[\s\S]*\bsince\b[\s\S]*\bfirst\s+paid\b/.test(
       s
     )
   ) {
@@ -1225,6 +1226,33 @@ function parseLeafCondition(rawClause, strings) {
       }
     }
 
+    // C7b. Customer last active N days ago or more / or less -> event.customer.last_active_days
+    m = /^(?:the\s+|this\s+)?customer\s+was\s+last\s+active\s+(?:at\s+(least|most)\s+(\d+)\s+days?\s+ago|(\d+)\s+days?\s+ago\s+or\s+(more|less)|more\s+than\s+(\d+)\s+days?\s+ago|(?:less|fewer)\s+than\s+(\d+)\s+days?\s+ago)$/i.exec(
+      clause
+    );
+    if (m) {
+      if (m[1] && m[2]) {
+        return {
+          fact: 'event.customer.last_active_days',
+          op: m[1].toLowerCase() === 'least' ? 'gte' : 'lte',
+          value: Number(m[2]),
+        };
+      }
+      if (m[3] && m[4]) {
+        return {
+          fact: 'event.customer.last_active_days',
+          op: m[4].toLowerCase() === 'more' ? 'gte' : 'lte',
+          value: Number(m[3]),
+        };
+      }
+      if (m[5]) {
+        return { fact: 'event.customer.last_active_days', op: 'gt', value: Number(m[5]) };
+      }
+      if (m[6]) {
+        return { fact: 'event.customer.last_active_days', op: 'lt', value: Number(m[6]) };
+      }
+    }
+
     // C8. Beneficiary never added -> is_missing
     if (/\bnever\s+(?:added|saved)\s+this\s+payee\s+as\s+a\s+beneficiary\b/i.test(clause)) {
       return { fact: 'counterparty.mins_since_beneficiary_add', op: 'is_missing', value: null };
@@ -1289,6 +1317,9 @@ function parseProtectedCondition(rawStr, strings, memo = new Map()) {
         : null;
     const body = m[3];
     const children =
+      (body.includes(';')
+        ? trySplitIntoConditions(body, /\s*;\s*(?:and\s+)?/, parseRec, expected)
+        : null) ||
       trySplitIntoConditions(
         body,
         /\s*(?:[,;]\s*and\s+|[,;]\s+|\s+and\s+)\s*/,
@@ -1329,6 +1360,9 @@ function parseProtectedCondition(rawStr, strings, memo = new Map()) {
         : null;
     const body = m[3];
     const children =
+      (body.includes(';')
+        ? trySplitIntoConditions(body, /\s*;\s*(?:or\s+)?/, parseRec, expected)
+        : null) ||
       trySplitIntoConditions(
         body,
         /\s*(?:[,;]\s*or\s+|[,;]\s+|\s+or\s+)\s*/,
@@ -1368,9 +1402,14 @@ function parseProtectedCondition(rawStr, strings, memo = new Map()) {
     const hasTopAnd = findTopLevelMatches(s, /\band\b/).length > 0;
     const hasTopOr = findTopLevelMatches(s, /\bor\b/).length > 0;
 
-    // Allow Oxford-comma lists "A, B, and C" when `and` is present without `or`
+    const hasNestedListHeader =
+      /\b(?:all|any(?:\s+one)?|at\s+least\s+one|both|either)\s+(?:(?:\d+|two|three|four|five|six|seven|eight)\s+)?of\s+(?:these|the\s+following)[^:]*:/i.test(
+        s
+      );
+
+    // Allow Oxford-comma lists "A, B, and C" when `and` is present without `or` or nested list headers
     const andSep =
-      hasTopAnd && !hasTopOr
+      hasTopAnd && !hasTopOr && !hasNestedListHeader && !/^both\b/i.test(s)
         ? /\s*(?:[,;]\s*and\s+|[,;]\s+|\s+and\s+)\s*/
         : /\s*(?:[,;]\s*and\s+|\s+and\s+)\s*/;
     const unstrippedAnd = hasTopAnd
@@ -1382,9 +1421,9 @@ function parseProtectedCondition(rawStr, strings, memo = new Map()) {
       return res;
     }
 
-    // Symmetrically allow "A, B, or C" when `or` is present without `and`
+    // Symmetrically allow "A, B, or C" when `or` is present without `and` or nested list headers
     const orSep =
-      hasTopOr && !hasTopAnd
+      hasTopOr && !hasTopAnd && !hasNestedListHeader && !/^either\b/i.test(s)
         ? /\s*(?:[,;]\s*or\s+|[,;]\s+|\s+or\s+)\s*/
         : /\s*(?:[,;]\s*or\s+|\s+or\s+)\s*/;
     const unstrippedOr = hasTopOr
@@ -1400,11 +1439,9 @@ function parseProtectedCondition(rawStr, strings, memo = new Map()) {
   // 4. Explicit `both <A> and <B>` or `either <A> or <B>` wrapping the entire expression
   if (/^both\s+/i.test(s)) {
     const body = s.replace(/^both\s+/i, '');
-    const parts = trySplitIntoConditions(
-      body,
-      /\s*(?:[,;]\s*and\s+|[,;]\s+|\s+and\s+)\s*/,
-      parseRec
-    );
+    const parts =
+      trySplitIntoConditions(body, /\s*(?:[,;]\s*and\s+|\s+and\s+)\s*/, parseRec) ||
+      trySplitIntoConditions(body, /\s*(?:[,;]\s*and\s+|[,;]\s+|\s+and\s+)\s*/, parseRec);
     if (parts) {
       const res = { all: parts };
       memo.set(s, res);
@@ -1416,11 +1453,9 @@ function parseProtectedCondition(rawStr, strings, memo = new Map()) {
 
   if (/^either\s+/i.test(s)) {
     const body = s.replace(/^either\s+/i, '');
-    const parts = trySplitIntoConditions(
-      body,
-      /\s*(?:[,;]\s*or\s+|[,;]\s+|\s+or\s+)\s*/,
-      parseRec
-    );
+    const parts =
+      trySplitIntoConditions(body, /\s*(?:[,;]\s*or\s+|\s+or\s+)\s*/, parseRec) ||
+      trySplitIntoConditions(body, /\s*(?:[,;]\s*or\s+|[,;]\s+|\s+or\s+)\s*/, parseRec);
     if (parts) {
       const res = { any: parts };
       memo.set(s, res);

@@ -21,7 +21,7 @@ class SessionStore {
       accounts.set(acc.account_id, {
         account_id: acc.account_id,
         customer_id: acc.customer_id,
-        balance: acc.balance,
+        balance: BigInt(acc.balance),
         frozen: false,
       });
     }

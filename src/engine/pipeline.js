@@ -4,6 +4,20 @@ const { MONEY_IN_TYPES, MONEY_EVENT_TYPES } = require('../constants/keywords');
 const { parseDhakaTimestamp } = require('../utils/time');
 const { evaluateRuleset } = require('./evaluator');
 
+const MAX_SAFE_BIGINT = BigInt(Number.MAX_SAFE_INTEGER);
+const MIN_SAFE_BIGINT = BigInt(Number.MIN_SAFE_INTEGER);
+
+function toJsonInt(val) {
+  if (typeof val === 'bigint') {
+    return val >= MIN_SAFE_BIGINT && val <= MAX_SAFE_BIGINT ? Number(val) : val;
+  }
+  return val;
+}
+
+function toBigInt(val) {
+  return typeof val === 'bigint' ? val : BigInt(val);
+}
+
 const ACK_BODY = () => ({
   decision: 'ACK',
   reason_codes: ['NONE'],
@@ -22,7 +36,7 @@ function recordEvent(session, event) {
 }
 
 function describeFacts(facts) {
-  const parts = Object.keys(facts).map((k) => `${k}=${JSON.stringify(facts[k])}`);
+  const parts = Object.keys(facts).map((k) => `${k}=${typeof facts[k] === 'bigint' ? facts[k].toString() : JSON.stringify(facts[k])}`);
   return parts.length ? `; facts: ${parts.join(', ')}` : '';
 }
 
@@ -35,13 +49,13 @@ function processMoneyEvent(session, event) {
 
   // ---- Step 1: money coming in (always credited, even into a frozen account; no rules) ----
   if (MONEY_IN_TYPES.has(event.type)) {
-    account.balance += event.amount;
+    account.balance = toBigInt(account.balance) + toBigInt(event.amount);
     return {
       decision: 'APPROVE',
       reason_codes: ['NONE'],
       matched_rules: [],
       actions: [],
-      balance_after: account.balance,
+      balance_after: toJsonInt(account.balance),
       facts: {},
       explanation: `APPROVE: ${event.type} of ${event.amount} Taka credited to ${event.account_id}; money coming in is always credited and never runs the rules.`,
     };
@@ -54,20 +68,20 @@ function processMoneyEvent(session, event) {
       reason_codes: ['ACCOUNT_FROZEN'],
       matched_rules: [],
       actions: [],
-      balance_after: account.balance,
+      balance_after: toJsonInt(account.balance),
       facts: {},
       explanation: `DECLINE (ACCOUNT_FROZEN): account ${event.account_id} is frozen for the rest of the night.`,
     };
   }
 
   // ---- Step 3: funds ----
-  if (account.balance < event.amount) {
+  if (toBigInt(account.balance) < toBigInt(event.amount)) {
     return {
       decision: 'DECLINE',
       reason_codes: ['INSUFFICIENT_FUNDS'],
       matched_rules: [],
       actions: [],
-      balance_after: account.balance,
+      balance_after: toJsonInt(account.balance),
       facts: {},
       explanation: `DECLINE (INSUFFICIENT_FUNDS): available balance ${account.balance} is lower than the amount ${event.amount}.`,
     };
@@ -101,13 +115,13 @@ function processMoneyEvent(session, event) {
 
   // ---- Step 7: apply the money effect ----
   if (decision === 'APPROVE') {
-    account.balance -= event.amount;
+    account.balance = toBigInt(account.balance) - toBigInt(event.amount);
     if (event.type === 'TRANSFER' && event.rail === 'INTERNAL') {
       const receiver = session.accounts.get(event.counterparty.account_id);
-      if (receiver) receiver.balance += event.amount;
+      if (receiver) receiver.balance = toBigInt(receiver.balance) + toBigInt(event.amount);
     }
   } else if (decision === 'HOLD') {
-    account.balance -= event.amount; // reservation lowers the available balance
+    account.balance = toBigInt(account.balance) - toBigInt(event.amount); // reservation lowers the available balance
     session.holdsBySeq.set(event.seq, {
       seq: event.seq,
       account_id: event.account_id,
@@ -125,7 +139,7 @@ function processMoneyEvent(session, event) {
     reason_codes: reasonCodes,
     matched_rules: matchedRules,
     actions,
-    balance_after: account.balance,
+    balance_after: toJsonInt(account.balance),
     facts: result.facts,
     explanation:
       `${decision} (${reasonCodes.join(', ')})` +
@@ -157,13 +171,13 @@ function processAnalystVerdict(session, event) {
     hold.open = false;
     const account = session.accounts.get(hold.account_id);
     if (event.verdict === 'FRAUD') {
-      account.balance += hold.amount; // released back to the sender
+      account.balance = toBigInt(account.balance) + toBigInt(hold.amount); // released back to the sender
     } else if (event.verdict === 'LEGIT') {
       // captured: reservation becomes a final debit (already deducted);
       // an INTERNAL transfer credits the receiving account now.
       if (hold.type === 'TRANSFER' && hold.rail === 'INTERNAL') {
         const receiver = session.accounts.get(hold.counterparty_account_id);
-        if (receiver) receiver.balance += hold.amount;
+        if (receiver) receiver.balance = toBigInt(receiver.balance) + toBigInt(hold.amount);
       }
     }
   }

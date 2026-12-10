@@ -413,7 +413,11 @@ function computeBuiltinFact(keyword, event, session) {
     case 'account.balance': {
       if (!isMoneyOut) return null;
       const acc = session?.accounts?.get(event.account_id);
-      return acc ? acc.balance : null;
+      if (!acc) return null;
+      if (typeof acc.balance === 'bigint') {
+        return acc.balance >= -9007199254740991n && acc.balance <= 9007199254740991n ? Number(acc.balance) : acc.balance;
+      }
+      return acc.balance;
     }
 
     case 'txn.hour': {

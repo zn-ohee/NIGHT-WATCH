@@ -10,6 +10,16 @@ const { submit } = require('../session/sequencer');
 const { compileRuleset } = require('../compiler/ruleCompiler');
 const { ACK_BODY, processEvent, recordEvent } = require('../engine/pipeline');
 
+const BIGINT_TOKEN_PREFIX = '__NW_BIGINT__';
+const BIGINT_TOKEN_RE = /"__NW_BIGINT__(-?\d+)"/g;
+
+function stringifyJsonWithBigInt(obj) {
+  const json = JSON.stringify(obj, (_key, val) =>
+    typeof val === 'bigint' ? `${BIGINT_TOKEN_PREFIX}${val.toString()}` : val
+  );
+  return json.replace(BIGINT_TOKEN_RE, '$1');
+}
+
 const router = express.Router();
 
 /**
@@ -64,7 +74,7 @@ router.post('/', async (req, res) => {
 
   try {
     const result = await submit(session, event, handleInOrder);
-    return res.status(result.status).json(result.body);
+    return res.status(result.status).type('application/json').send(stringifyJsonWithBigInt(result.body));
   } catch (_err) {
     return res.status(500).json({ error: 'INTERNAL_ERROR' });
   }

@@ -19,6 +19,7 @@ const DECISION_SEVERITY = {
 function getJsonType(val) {
   if (val === null || val === undefined) return 'null';
   if (typeof val === 'boolean') return 'boolean';
+  if (typeof val === 'bigint') return 'number';
   if (typeof val === 'number') return Number.isFinite(val) ? 'number' : 'invalid';
   if (typeof val === 'string') return 'string';
   if (Array.isArray(val)) return 'array';
@@ -96,7 +97,13 @@ function evaluateLeaf(cond, resolver) {
       ) {
         return false;
       }
-      return op === 'eq' ? factVal === value : factVal !== value;
+      const isEq =
+        typeof factVal === 'bigint' || typeof value === 'bigint'
+          ? (Number.isInteger(Number(factVal)) && Number.isInteger(Number(value))
+              ? BigInt(factVal) === BigInt(value)
+              : Number(factVal) === Number(value))
+          : factVal === value;
+      return op === 'eq' ? isEq : !isEq;
     }
 
     case 'gt':
