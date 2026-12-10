@@ -556,13 +556,7 @@ function resolveSubjectKeyword(rawSubject) {
       return `__undefined__.agents_${W}m`;
     }
 
-    // Distinct devices among logins of same customer
-    if (/\b(?:different|distinct|unique)\b/.test(s) && /\bdevices?\b/.test(s)) {
-      if (W === 60 && !mentionsInclCurrent) return 'f.devices_60m';
-      return `__undefined__.devices_${W}m`;
-    }
-
-    // Distinct customers/people on same device
+    // Distinct customers/people on same device (check BEFORE f.devices_60m because phrase mentions "same device")
     if (
       /\b(?:different|distinct|unique)\b/.test(s) &&
       /\b(?:customers?|people|users?)\b/.test(s) &&
@@ -570,6 +564,12 @@ function resolveSubjectKeyword(rawSubject) {
     ) {
       if (W === 60 && !mentionsInclCurrent) return 'f.dev_people_60m';
       return `__undefined__.dev_people_${W}m`;
+    }
+
+    // Distinct devices among logins of same customer
+    if (/\b(?:different|distinct|unique)\b/.test(s) && /\bdevices?\b/.test(s)) {
+      if (W === 60 && !mentionsInclCurrent) return 'f.devices_60m';
+      return `__undefined__.devices_${W}m`;
     }
 
     // Distinct senders / payer accounts to same payee/counterparty
@@ -704,7 +704,7 @@ function resolveSubjectKeyword(rawSubject) {
   }
 
   // --- 3. Latest-earlier non-windowed history features ---
-  if (/\b(?:latest|last|previous|most\s+recent)\b/.test(s) || /\bearlier\b/.test(s)) {
+  if (/\b(?:latest|last|previous|most\s+recent(?:ly)?)\b/.test(s) || /\bearlier\b/.test(s)) {
     if (/\bmemo\b|\bfree\s+text\b/.test(s)) {
       if (/\bcash-?outs?\b|\boutgoing\b/.test(s)) {
         return 'f.last_out_memo';
@@ -717,8 +717,8 @@ function resolveSubjectKeyword(rawSubject) {
       return 'f.last_reset_method';
     }
     if (
-      /\bdevice\s+changes?\b/.test(s) &&
-      /\b(?:new\s+device|device\s+after)\b/.test(s)
+      (/\bdevice\s+changes?\b/.test(s) && /\b(?:new\s+device|device\s+after)\b/.test(s)) ||
+      (/\bdevice\b/.test(s) && /\bchanged\s+to\b/.test(s))
     ) {
       return 'f.new_device';
     }
@@ -737,7 +737,7 @@ function resolveSubjectKeyword(rawSubject) {
   }
   if (
     /\b(?:usual\s+city|home\s+(?:geo|city|district|place))\b/.test(s) &&
-    /\b(?:where|made|place|location|event(?:'s)?\s+geo|matches|same\s+as|equals)\b/.test(s)
+    /\b(?:whether|where|made|place|location|geo\s+is|event(?:'s)?\s+geo|matches|same\s+as|equals)\b/.test(s)
   ) {
     return 'txn.geo_is_home';
   }
@@ -1142,12 +1142,17 @@ function parseLeafCondition(rawClause, strings) {
     }
 
     // C2. Confirmed fraudster (`counterparty.confirmed_fraud`)
-    if (/\banalysts?\s+have\s+not\s+confirmed\s+this\s+payee\s+as\s+a\s+fraudster\b/i.test(clause)) {
+    if (
+      /\banalysts?\s+have\s+not\s+confirmed\s+(?:this|the)\s+payee\s+as\s+a\s+fraudster\b/i.test(clause) ||
+      /\b(?:this|the)\s+payee\s+has\s+not\s+been\s+confirmed\s+as\s+a\s+fraudster\b/i.test(clause) ||
+      /\b(?:this|the)\s+payee\s+is\s+not\s+(?:a\s+)?confirmed\s+fraudster\b/i.test(clause)
+    ) {
       return { fact: 'counterparty.confirmed_fraud', op: 'eq', value: false };
     }
     if (
-      /\banalysts?\s+have\s+confirmed\s+this\s+payee\s+as\s+a\s+fraudster\b/i.test(clause) ||
-      /\bthis\s+payee\s+is\s+(?:a\s+)?confirmed\s+fraudster\b/i.test(clause)
+      /\banalysts?\s+have\s+confirmed\s+(?:this|the)\s+payee\s+as\s+a\s+fraudster\b/i.test(clause) ||
+      /\b(?:this|the)\s+payee\s+has\s+been\s+confirmed\s+as\s+a\s+fraudster\b/i.test(clause) ||
+      /\b(?:this|the)\s+payee\s+is\s+(?:a\s+)?confirmed\s+fraudster\b/i.test(clause)
     ) {
       return { fact: 'counterparty.confirmed_fraud', op: 'eq', value: true };
     }
@@ -1302,6 +1307,14 @@ function parseProtectedCondition(rawStr, strings, memo = new Map()) {
       memo.set(s, res);
       return res;
     }
+    if (expected === null || expected === 1) {
+      const single = parseRec(body);
+      if (single) {
+        const res = { all: [single] };
+        memo.set(s, res);
+        return res;
+      }
+    }
   }
 
   const anyHeaderRe =
@@ -1333,6 +1346,14 @@ function parseProtectedCondition(rawStr, strings, memo = new Map()) {
       const res = { any: children };
       memo.set(s, res);
       return res;
+    }
+    if (expected === null || expected === 1) {
+      const single = parseRec(body);
+      if (single) {
+        const res = { any: [single] };
+        memo.set(s, res);
+        return res;
+      }
     }
   }
 
