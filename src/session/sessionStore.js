@@ -41,6 +41,8 @@ class SessionStore {
       },
       // Processed non-duplicate valid events in seq order
       history: [],
+      // Map<seq, event> of every processed event (for ANALYST_VERDICT lookups)
+      eventsBySeq: new Map(),
       // Map<seq, { payload, status, body, event }>
       processedBySeq: new Map(),
       // Map<seq, { seq, account_id, amount, type, rail, counterparty_account_id, open }>
