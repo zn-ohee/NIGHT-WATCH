@@ -15,6 +15,7 @@ class SessionStore {
   }
 
   create(sessionId, config, compiledRuleset = null) {
+    this.pruneStaleSessions();
     const accounts = new Map();
     for (const acc of config.accounts) {
       accounts.set(acc.account_id, {
@@ -51,16 +52,32 @@ class SessionStore {
       holdsUsedPerHour: new Map(),
       // Set<counterparty.account_id>
       confirmedFraudPayees: new Set(),
-      // Sequencer fields (used in Step 7)
+      // Sequencer fields
       nextSeq: 1,
+      // Map<seq, { event, canonical, waiters }>
       pendingBuffer: new Map(),
       gapTimer: null,
+      draining: false,
+      seqHandler: null,
       createdAt: Date.now(),
       updatedAt: Date.now(),
     };
 
     this.sessions.set(sessionId, session);
     return session;
+  }
+
+  pruneStaleSessions(maxIdleMs = 2 * 60 * 60 * 1000) {
+    const cutoff = Date.now() - maxIdleMs;
+    for (const [id, session] of this.sessions.entries()) {
+      if (session.updatedAt < cutoff && session.pendingBuffer.size === 0) {
+        if (session.gapTimer) {
+          clearTimeout(session.gapTimer);
+          session.gapTimer = null;
+        }
+        this.sessions.delete(id);
+      }
+    }
   }
 
   clear() {

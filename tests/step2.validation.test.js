@@ -80,7 +80,7 @@ describe('Step 2: Request Schema, Session & Account Validation', () => {
   });
 
   it('accepts all 7 deliveries of Night 0 (P-03) without any 400 validation errors', async () => {
-    for (const delivery of night0.deliveries) {
+    for (const delivery of [...night0.deliveries].sort((a, b) => a.event.seq - b.event.seq)) {
       const { status } = await postDecide(delivery.event);
       assert.equal(status, 200, `Expected 200 for seq=${delivery.event.seq}`);
     }
