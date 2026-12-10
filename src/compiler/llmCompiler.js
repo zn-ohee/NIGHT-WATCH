@@ -48,11 +48,11 @@ CRITICAL RULES:
 6. Output JSON object: { "compiled": [ { "id": "...", "when": ..., "then": { "decision": "APPROVE"|"HOLD"|"DECLINE", "reason": "ACCOUNT_TAKEOVER"|"MULE_ACTIVITY"|"SOCIAL_ENGINEERING_SCAM"|"CARD_TESTING"|"DORMANT_REACTIVATION"|"NONE", "freeze": boolean (only if DECLINE) }, "stop": boolean } ] }`;
 
 function hasLlmKey() {
-  return Boolean(config.geminiApiKey || config.openaiApiKey);
+  return Boolean(config.groqApiKey || config.geminiApiKey);
 }
 
 /**
- * Translates an array of `{ id, text }` rules via Gemini or OpenAI at compile time ONLY.
+ * Translates an array of `{ id, text }` rules via Groq or Gemini at compile time ONLY.
  * Trap #1 strictly enforced: ONLY rule `{ id, text }` from SESSION_START / RULES_UPDATE
  * may ever be passed here — NEVER event payloads or customer `memo` fields.
  */
@@ -102,13 +102,13 @@ async function compileRulesWithLLM(ruleItems, timeoutMs = 5000) {
     return Array.isArray(parsed) ? parsed : parsed?.compiled;
   }
 
-  if (config.openaiApiKey) {
-    const model = config.openaiModel || 'gpt-4o-mini';
-    const res = await fetch('https://api.openai.com/v1/chat/completions', {
+  if (config.groqApiKey) {
+    const model = config.groqModel || 'llama-3.3-70b-versatile';
+    const res = await fetch('https://api.groq.com/openai/v1/chat/completions', {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        Authorization: `Bearer ${config.openaiApiKey}`,
+        Authorization: `Bearer ${config.groqApiKey}`,
       },
       signal: AbortSignal.timeout(timeoutMs),
       body: JSON.stringify({
@@ -123,12 +123,12 @@ async function compileRulesWithLLM(ruleItems, timeoutMs = 5000) {
     });
 
     if (!res.ok) {
-      throw new Error(`OpenAI API HTTP ${res.status}`);
+      throw new Error(`Groq API HTTP ${res.status}`);
     }
     const data = await res.json();
     const rawText = data?.choices?.[0]?.message?.content;
     if (typeof rawText !== 'string') {
-      throw new Error('Empty OpenAI response');
+      throw new Error('Empty Groq response');
     }
     const parsed = JSON.parse(rawText);
     return Array.isArray(parsed) ? parsed : parsed?.compiled;
