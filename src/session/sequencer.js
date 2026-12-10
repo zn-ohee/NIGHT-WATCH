@@ -112,7 +112,8 @@ function submit(session, event, handler) {
   session.seqHandler = handler;
   session.updatedAt = Date.now();
   const seq = event.seq;
-  const canonical = canonicalJson(event);
+  const { received_at: _ignoredReceivedAt, ...payloadWithoutReceivedAt } = event;
+  const canonical = canonicalJson(payloadWithoutReceivedAt);
 
   const done = session.processedBySeq.get(seq);
   if (done) {

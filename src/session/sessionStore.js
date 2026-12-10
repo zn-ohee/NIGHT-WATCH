@@ -21,7 +21,7 @@ class SessionStore {
       accounts.set(acc.account_id, {
         account_id: acc.account_id,
         customer_id: acc.customer_id,
-        balance: BigInt(acc.balance),
+        balance: Math.abs(acc.balance) > Number.MAX_SAFE_INTEGER ? BigInt(acc.balance) : acc.balance,
         frozen: false,
       });
     }

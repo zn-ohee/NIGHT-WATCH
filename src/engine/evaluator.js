@@ -304,10 +304,12 @@ function evaluateRuleset(compiledRuleset, event, session) {
     }
   }
 
-  // Collect reason codes from matched rules in evaluation order; ["NONE"] when nothing to report
+  // Collect reason codes ONLY from matched rules whose decision equals winningDecision
+  // (omitting "NONE" when other reasons exist; ["NONE"] when nothing to report)
   const seenReasons = new Set();
   const reason_codes = [];
   for (const rule of matched) {
+    if (rule.then.decision !== winningDecision) continue;
     const r = rule.then.reason;
     if (r && r !== 'NONE' && !seenReasons.has(r)) {
       seenReasons.add(r);

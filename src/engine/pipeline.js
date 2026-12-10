@@ -49,7 +49,7 @@ function processMoneyEvent(session, event) {
 
   // ---- Step 1: money coming in (always credited, even into a frozen account; no rules) ----
   if (MONEY_IN_TYPES.has(event.type)) {
-    account.balance = toBigInt(account.balance) + toBigInt(event.amount);
+    account.balance = toJsonInt(toBigInt(account.balance) + toBigInt(event.amount));
     return {
       decision: 'APPROVE',
       reason_codes: ['NONE'],
@@ -115,13 +115,13 @@ function processMoneyEvent(session, event) {
 
   // ---- Step 7: apply the money effect ----
   if (decision === 'APPROVE') {
-    account.balance = toBigInt(account.balance) - toBigInt(event.amount);
+    account.balance = toJsonInt(toBigInt(account.balance) - toBigInt(event.amount));
     if (event.type === 'TRANSFER' && event.rail === 'INTERNAL') {
       const receiver = session.accounts.get(event.counterparty.account_id);
-      if (receiver) receiver.balance = toBigInt(receiver.balance) + toBigInt(event.amount);
+      if (receiver) receiver.balance = toJsonInt(toBigInt(receiver.balance) + toBigInt(event.amount));
     }
   } else if (decision === 'HOLD') {
-    account.balance = toBigInt(account.balance) - toBigInt(event.amount); // reservation lowers the available balance
+    account.balance = toJsonInt(toBigInt(account.balance) - toBigInt(event.amount)); // reservation lowers the available balance
     session.holdsBySeq.set(event.seq, {
       seq: event.seq,
       account_id: event.account_id,
@@ -171,13 +171,13 @@ function processAnalystVerdict(session, event) {
     hold.open = false;
     const account = session.accounts.get(hold.account_id);
     if (event.verdict === 'FRAUD') {
-      account.balance = toBigInt(account.balance) + toBigInt(hold.amount); // released back to the sender
+      account.balance = toJsonInt(toBigInt(account.balance) + toBigInt(hold.amount)); // released back to the sender
     } else if (event.verdict === 'LEGIT') {
       // captured: reservation becomes a final debit (already deducted);
       // an INTERNAL transfer credits the receiving account now.
       if (hold.type === 'TRANSFER' && hold.rail === 'INTERNAL') {
         const receiver = session.accounts.get(hold.counterparty_account_id);
-        if (receiver) receiver.balance = toBigInt(receiver.balance) + toBigInt(hold.amount);
+        if (receiver) receiver.balance = toJsonInt(toBigInt(receiver.balance) + toBigInt(hold.amount));
       }
     }
   }
